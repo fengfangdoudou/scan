@@ -350,14 +350,14 @@ function recognizeReceipt(r){
   .then(function(res){
     r.rawText=res.data.text;r.amount=extractAmount(res.data.text);
     r.status=r.amount!==null?'done':'error';updateCard(r);updateSummary();
-    setTip(r.amount!==null?('识别完成：¥'+r.amount.toFixed(2)):'未找到合计金额，可手动输入');
+    setTip(r.amount!==null?('识别完成：¥'+r.amount.toFixed(2)):'未找到商品总额，可手动输入');
   })
-  .catch(function(){r.status='error';r.amount=null;updateCard(r);updateSummary();setTip('识别失败，可手动输入金额');});
+  .catch(function(){r.status='error';r.amount=null;updateCard(r);updateSummary();setTip('识别失败，可手动输入商品总额');});
 }
 
 function extractAmount(text){
   if(!text)return null;
-  var kws=['合计','总计','总额','实收','应收','应付','实付','grand total'];
+  var kws=['商品总额'];
   var lines=text.split('\n').map(function(l){return l.trim();}).filter(Boolean);
   var cands=[];
   lines.forEach(function(line){
