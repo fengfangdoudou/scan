@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>小票识别 · 抽奖次数计算</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#f2f5ee;min-height:100vh;color:#2d3748}
+header{background:linear-gradient(135deg,#3a5a2e 0%,#6a9a52 100%);color:white;padding:20px 32px;display:flex;align-items:center;gap:14px;box-shadow:0 2px 16px rgba(0,0,0,0.18)}
+header .hicon{font-size:32px}
+header h1{font-size:22px;font-weight:800;letter-spacing:.5px}
+header p{font-size:13px;opacity:.88;margin-top:3px}
+.container{max-width:980px;margin:0 auto;padding:24px 20px}
+
+/* 扫码区 */
+.scan-section{background:white;border-radius:16px;overflow:hidden;box-shadow:0 2px 16px rgba(0,0,0,.08);margin-bottom:20px}
+.scan-header{background:#f4f9f0;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #e2ead8}
+.scan-header h2{font-size:15px;font-weight:700;color:#3a5a2e;display:flex;align-items:center;gap:8px}
+.scan-controls{display:flex;gap:8px;flex-wrap:wrap}
+.btn{padding:8px 16px;border-radius:9px;border:none;cursor:pointer;font-size:13px;font-weight:700;transition:all .15s;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.btn:hover{transform:translateY(-1px);box-shadow:0 3px 10px rgba(0,0,0,.15)}
+.btn:active{transform:translateY(0)}
+.btn-primary{background:#3a5a2e;color:white}
+.btn-success{background:#52a03a;color:white}
+.btn-danger{background:#e53e3e;color:white}
+.btn-outline{background:white;color:#3a5a2e;border:2px solid #3a5a2e}
+.btn-gray{background:#e2e8f0;color:#4a5568}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+
+/* 摄像头预览 */
+.camera-wrap{position:relative;background:#1a1a1a;min-height:280px;display:flex;align-items:center;justify-content:center}
+#cameraVideo{width:100%;max-height:380px;object-fit:cover;display:block}
+.camera-placeholder{text-align:center;color:#718096;padding:48px 24px}
+.camera-placeholder .picon{font-size:56px;margin-bottom:12px;opacity:.5}
+.camera-placeholder p{font-size:14px}
+/* 扫描线动画 */
+.scan-line{position:absolute;left:10%;right:10%;height:2px;background:linear-gradient(90deg,transparent,#7ab55c,#3a5a2e,#7ab55c,transparent);border-radius:2px;animation:scanMove 2s ease-in-out infinite;display:none;box-shadow:0 0 8px rgba(122,181,92,.6)}
+@keyframes scanMove{0%{top:15%}50%{top:80%}100%{top:15%}}
+.camera-wrap.scanning .scan-line{display:block}
+/* 拍照闪光 */
+.flash{position:absolute;inset:0;background:white;opacity:0;pointer-events:none;transition:opacity .08s}
+.flash.active{opacity:.85}
+
+/* 相机选择 */
+.camera-select-wrap{padding:10px 16px;background:#f9fdf6;border-top:1px solid #e2ead8;display:none;align-items:center;gap:10px}
+.camera-select-wrap label{font-size:13px;color:#3a5a2e;font-weight:600;white-space:nowrap}
+.camera-select-wrap select{flex:1;border:1.5px solid #7ab55c;border-radius:7px;padding:5px 10px;font-size:13px;color:#2d3748;outline:none;background:white}
+
+/* 规则条 */
+.rules-bar{display:flex;gap:10px;margin:0 0 18px;flex-wrap:wrap}
+.rule-chip{background:white;border:2px solid #7ab55c;border-radius:30px;padding:6px 14px;font-size:13px;font-weight:700;color:#3a5a2e;display:flex;align-items:center;gap:6px}
+.rule-chip .dot{width:7px;height:7px;border-radius:50%;background:#7ab55c}
+
+/* 汇总卡片 */
+.summary-wrap{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px}
+.sum-card{border-radius:14px;padding:20px 24px;box-shadow:0 4px 16px rgba(0,0,0,.1)}
+.sum-card.total-card{background:linear-gradient(135deg,#3a5a2e,#6a9a52);color:white}
+.sum-card.lottery-card{background:linear-gradient(135deg,#4a7a3a,#8dc46a);color:white}
+.sum-card .slabel{font-size:13px;opacity:.9;margin-bottom:5px}
+.sum-card .sval{font-size:38px;font-weight:900;letter-spacing:-1px}
+.sum-card .sval .unit{font-size:19px;font-weight:600;margin-right:3px}
+.sum-card .sdesc{font-size:12px;opacity:.8;margin-top:5px}
+
+/* 操作栏 */
+.actions{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}
+
+/* 小票列表 */
+.receipts-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.receipt-card{background:white;border-radius:13px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.08);transition:all .2s;position:relative}
+.receipt-card:hover{box-shadow:0 5px 20px rgba(0,0,0,.12);transform:translateY(-2px)}
+.img-wrap{height:180px;overflow:hidden;background:#f0f4f0;position:relative;cursor:pointer}
+.img-wrap img{width:100%;height:100%;object-fit:cover;transition:transform .3s}
+.img-wrap:hover img{transform:scale(1.05)}
+.del-btn{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.5);color:white;border:none;border-radius:50%;width:27px;height:27px;cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;transition:background .15s}
+.del-btn:hover{background:rgba(229,62,62,.85)}
+.card-body{padding:12px 14px}
+.fname{font-size:11px;color:#718096;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:7px}
+.amount-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.amount-display{font-size:21px;font-weight:800;color:#3a5a2e}
+.amount-display.pending{color:#a0aec0;font-size:13px}
+.amount-display.err{color:#e53e3e;font-size:13px}
+.lottery-row{background:#eef6e8;border-radius:7px;padding:6px 10px;display:flex;align-items:center;gap:7px;margin-bottom:5px}
+.lottery-row .licon{font-size:16px}
+.lottery-row .ltext{font-size:13px;color:#3a5a2e;font-weight:700}
+.lottery-row .lhint{font-size:11px;color:#a0aec0;margin-left:auto}
+.badge{font-size:11px;padding:3px 7px;border-radius:20px;font-weight:700}
+.badge-proc{background:#fef3c7;color:#d97706}
+.badge-done{background:#d1fae5;color:#065f46}
+.badge-err{background:#fee2e2;color:#991b1b}
+.badge-manual{background:#e0e7ff;color:#3730a3}
+.prog-wrap{height:3px;background:#e2e8f0;border-radius:2px;margin-top:5px;overflow:hidden}
+.prog-bar{height:100%;background:linear-gradient(90deg,#3a5a2e,#7ab55c);border-radius:2px;transition:width .3s}
+.input-wrap{display:flex;align-items:center;gap:5px;margin-top:6px}
+.amt-input{flex:1;border:2px solid #e2e8f0;border-radius:7px;padding:5px 8px;font-size:14px;font-weight:700;color:#3a5a2e;outline:none;transition:border-color .15s}
+.amt-input:focus{border-color:#3a5a2e}
+.ocr-toggle{font-size:11px;color:#a0aec0;cursor:pointer;text-decoration:underline;margin-top:3px;display:inline-block}
+.ocr-box{display:none;margin-top:5px;background:#f7fafc;border-radius:5px;padding:6px;font-size:11px;color:#4a5568;max-height:80px;overflow-y:auto;white-space:pre-wrap;word-break:break-all}
+
+/* 提示 */
+.hint-bar{background:#fffbeb;border:1px solid #fcd34d;border-radius:9px;padding:10px 14px;font-size:13px;color:#92400e;margin-bottom:16px;display:flex;align-items:flex-start;gap:7px}
+
+/* 空状态 */
+.empty-state{text-align:center;padding:36px;color:#a0aec0;grid-column:1/-1}
+.empty-state .eicon{font-size:44px;margin-bottom:9px}
+
+/* 弹窗 */
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:1000;align-items:center;justify-content:center}
+.modal.show{display:flex}
+.modal img{max-width:90vw;max-height:90vh;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.modal .close-btn{position:absolute;top:18px;right:18px;background:white;border:none;border-radius:50%;width:38px;height:38px;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+
+/* 状态提示 */
+.status-tip{font-size:12px;color:#718096;padding:6px 16px 10px;text-align:center}
+
+@media(max-width:600px){
+  .summary-wrap{grid-template-columns:1fr}
+  .receipts-grid{grid-template-columns:1fr}
+  .scan-header{flex-direction:column;align-items:flex-start;gap:10px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="hicon">&#127967;</div>
+  <div>
+    <h1>小票识别 &middot; 抽奖次数计算</h1>
+    <p>扫码拍照识别小票合计金额，自动计算可抽奖次数</p>
+  </div>
+</header>
+<div class="container">
+
+  <!-- 扫码区 -->
+  <div class="scan-section">
+    <div class="scan-header">
+      <h2>&#128247; 摄像头扫码识别</h2>
+      <div class="scan-controls">
+        <button class="btn btn-primary" id="btnStart" onclick="startCamera()">&#9654; 开启摄像头</button>
+        <button class="btn btn-success" id="btnCapture" onclick="capture()" disabled>&#128247; 拍照识别</button>
+        <button class="btn btn-gray" id="btnStop" onclick="stopCamera()" disabled>&#9632; 关闭摄像头</button>
+        <button class="btn btn-outline" onclick="document.getElementById('fileInput').click()">&#128193; 选择图片</button>
+        <input type="file" id="fileInput" accept="image/*" multiple style="display:none" />
+      </div>
+    </div>
+    <!-- 摄像头选择 -->
+    <div class="camera-select-wrap" id="cameraSelectWrap">
+      <label>&#128247; 摄像头：</label>
+      <select id="cameraSelect" onchange="switchCamera()"></select>
+    </div>
+    <!-- 预览区 -->
+    <div class="camera-wrap" id="cameraWrap">
+      <div class="camera-placeholder" id="cameraPlaceholder">
+        <div class="picon">&#128247;</div>
+        <p>点击「开启摄像头」开始扫描小票</p>
+        <p style="margin-top:6px;font-size:12px">或点击「选择图片」上传本地图片</p>
+      </div>
+      <video id="cameraVideo" autoplay playsinline style="display:none"></video>
+      <canvas id="snapCanvas" style="display:none"></canvas>
+      <div class="scan-line" id="scanLine"></div>
+      <div class="flash" id="flash"></div>
+    </div>
+    <div class="status-tip" id="statusTip"></div>
+  </div>
+
+  <!-- 规则条 -->
+  <div class="rules-bar">
+    <div class="rule-chip"><div class="dot"></div>满 119 元 &rarr; 抽奖 1 次</div>
+    <div class="rule-chip"><div class="dot"></div>满 200 元 &rarr; 抽奖 2 次</div>
+    <div class="rule-chip"><div class="dot"></div>满 300 元 &rarr; 抽奖 3 次</div>
+    <div class="rule-chip" style="border-color:#a0aec0;color:#718096"><div class="dot" style="background:#a0aec0"></div>不足 119 元 &rarr; 不可抽奖</div>
+  </div>
+
+  <!-- 提示 -->
+  <div class="hint-bar" id="hintBar" style="display:none">
+    <span>&#9888;&#65039;</span>
+    <span>OCR 在浏览器本地运行，首次使用需下载语言包（约 10MB）。识别有偏差时可手动修改金额，抽奖次数会自动更新。</span>
+  </div>
+
+  <!-- 汇总 -->
+  <div class="summary-wrap" id="summaryWrap" style="display:none">
+    <div class="sum-card total-card">
+      <div class="slabel">&#129534; 小票总金额</div>
+      <div class="sval"><span class="unit">&yen;</span><span id="totalAmt">0.00</span></div>
+      <div class="sdesc">共 <span id="totalCount">0</span> 张 &middot; 已识别 <span id="doneCount">0</span> 张</div>
+    </div>
+    <div class="sum-card lottery-card">
+      <div class="slabel">&#127920; 可抽奖次数</div>
+      <div class="sval"><span id="lotteryCount">0</span><span class="unit" style="font-size:18px;margin-left:4px">次</span></div>
+      <div class="sdesc" id="lotteryDesc">请拍照识别小票后查看</div>
+    </div>
+  </div>
+
+  <!-- 操作栏 -->
+  <div class="actions" id="actionsBar" style="display:none">
+    <button class="btn btn-primary" onclick="recognizeAll()">&#128269; 重新识别全部</button>
+    <button class="btn btn-outline" onclick="copyResult()">&#128203; 复制结果</button>
+    <button class="btn btn-danger" onclick="clearAll()">&#128465;&#65039; 清空全部</button>
+  </div>
+
+  <!-- 小票列表 -->
+  <div class="receipts-grid" id="receiptsGrid">
+    <div class="empty-state" id="emptyState">
+      <div class="eicon">&#129534;</div>
+      <p>还没有识别小票，请开启摄像头拍照</p>
+    </div>
+  </div>
+</div>
+
+<!-- 图片预览弹窗 -->
+<div class="modal" id="modal" onclick="closeModal()">
+  <button class="close-btn" onclick="closeModal()">&#10005;</button>
+  <img id="modalImg" src="" alt="预览" onclick="event.stopPropagation()" />
+</div>
+
+<script>
+var receipts=[];var idCounter=0;
+var stream=null;var devices=[];
+
+// ===== 抽奖规则 =====
+function calcLottery(a){if(a>=300)return 3;if(a>=200)return 2;if(a>=119)return 1;return 0;}
+function lotteryDesc(a,t){if(t===0)return '总金额不足 119 元，暂不可抽奖';return '总金额 ¥'+a.toFixed(2)+'，可抽 '+t+' 次';}
+
+// ===== 摄像头 =====
+function setTip(msg){document.getElementById('statusTip').textContent=msg;}
+
+function startCamera(){
+  var constraints={video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}};
+  navigator.mediaDevices.getUserMedia(constraints).then(function(s){
+    stream=s;
+    var video=document.getElementById('cameraVideo');
+    video.srcObject=s;
+    video.style.display='block';
+    document.getElementById('cameraPlaceholder').style.display='none';
+    document.getElementById('cameraWrap').classList.add('scanning');
+    document.getElementById('btnStart').disabled=true;
+    document.getElementById('btnCapture').disabled=false;
+    document.getElementById('btnStop').disabled=false;
+    setTip('摄像头已开启，将小票对准画面后点击「拍照识别」');
+    loadCameraDevices();
+  }).catch(function(err){
+    setTip('无法访问摄像头：'+err.message+'。请检查浏览器权限或改用「选择图片」。');
+  });
+}
+
+function loadCameraDevices(){
+  navigator.mediaDevices.enumerateDevices().then(function(list){
+    devices=list.filter(function(d){return d.kind==='videoinput';});
+    if(devices.length>1){
+      var sel=document.getElementById('cameraSelect');
+      sel.innerHTML='';
+      devices.forEach(function(d,i){
+        var opt=document.createElement('option');
+        opt.value=d.deviceId;
+        opt.textContent=d.label||('摄像头 '+(i+1));
+        sel.appendChild(opt);
+      });
+      // 默认选中当前使用的摄像头
+      var curId=stream.getVideoTracks()[0].getSettings().deviceId;
+      if(curId)sel.value=curId;
+      document.getElementById('cameraSelectWrap').style.display='flex';
+    }
+  });
+}
+
+function switchCamera(){
+  var deviceId=document.getElementById('cameraSelect').value;
+  if(stream){stream.getTracks().forEach(function(t){t.stop();});}
+  var constraints={video:{deviceId:{exact:deviceId}}};
+  navigator.mediaDevices.getUserMedia(constraints).then(function(s){
+    stream=s;
+    document.getElementById('cameraVideo').srcObject=s;
+  });
+}
+
+function stopCamera(){
+  if(stream){stream.getTracks().forEach(function(t){t.stop();});stream=null;}
+  var video=document.getElementById('cameraVideo');
+  video.srcObject=null;video.style.display='none';
+  document.getElementById('cameraPlaceholder').style.display='block';
+  document.getElementById('cameraWrap').classList.remove('scanning');
+  document.getElementById('btnStart').disabled=false;
+  document.getElementById('btnCapture').disabled=true;
+  document.getElementById('btnStop').disabled=true;
+  document.getElementById('cameraSelectWrap').style.display='none';
+  setTip('');
+}
+
+function capture(){
+  var video=document.getElementById('cameraVideo');
+  var canvas=document.getElementById('snapCanvas');
+  canvas.width=video.videoWidth||1280;
+  canvas.height=video.videoHeight||720;
+  var ctx=canvas.getContext('2d');
+  ctx.drawImage(video,0,0,canvas.width,canvas.height);
+  // 闪光效果
+  var flash=document.getElementById('flash');
+  flash.classList.add('active');
+  setTimeout(function(){flash.classList.remove('active');},150);
+  // 转为 blob 处理
+  canvas.toBlob(function(blob){
+    var now=new Date();
+    var name='小票_'+now.getHours()+'时'+now.getMinutes()+'分'+now.getSeconds()+'秒.jpg';
+    var url=URL.createObjectURL(blob);
+    addReceipt(url,name);
+    setTip('已拍照，正在识别中...');
+  },'image/jpeg',0.92);
+}
+
+// ===== 文件选择 =====
+document.getElementById('fileInput').addEventListener('change',function(e){
+  Array.from(e.target.files).filter(function(f){return f.type.startsWith('image/');}).forEach(function(file){
+    addReceipt(URL.createObjectURL(file),file.name);
+  });
+  e.target.value='';
+});
+
+// ===== 添加小票 =====
+function addReceipt(url,name){
+  document.getElementById('hintBar').style.display='flex';
+  document.getElementById('summaryWrap').style.display='grid';
+  document.getElementById('actionsBar').style.display='flex';
+  var es=document.getElementById('emptyState');if(es)es.style.display='none';
+  var id=++idCounter;
+  var r={id:id,url:url,filename:name,status:'pending',amount:null,rawText:'',progress:0};
+  receipts.push(r);renderCard(r);recognizeReceipt(r);
+  updateSummary();
+}
+
+// ===== 渲染卡片 =====
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function renderCard(r){
+  var grid=document.getElementById('receiptsGrid');var d=document.createElement('div');
+  d.className='receipt-card';d.id='card-'+r.id;
+  d.innerHTML='<div class="img-wrap" onclick="openModal(\''+r.url+'\')"><img src="'+r.url+'" alt="'+esc(r.filename)+'" /><button class="del-btn" onclick="event.stopPropagation();deleteReceipt('+r.id+')">&#10005;</button></div>'
+    +'<div class="card-body"><div class="fname" title="'+esc(r.filename)+'">'+esc(r.filename)+'</div>'
+    +'<div class="amount-row"><div class="amount-display pending" id="amt-'+r.id+'">识别中...</div><span class="badge badge-proc" id="badge-'+r.id+'">处理中</span></div>'
+    +'<div class="lottery-row" id="lrow-'+r.id+'" style="display:none"><span class="licon">&#127920;</span><span class="ltext" id="ltxt-'+r.id+'">-</span><span class="lhint" id="lhint-'+r.id+'"></span></div>'
+    +'<div class="prog-wrap" id="pw-'+r.id+'"><div class="prog-bar" id="pb-'+r.id+'" style="width:0%"></div></div>'
+    +'<div class="input-wrap" id="iw-'+r.id+'" style="display:none"><input type="number" class="amt-input" id="inp-'+r.id+'" placeholder="手动输入金额" onchange="manualUpdate('+r.id+',this.value)" step="0.01" min="0" /></div>'
+    +'<span class="ocr-toggle" id="tog-'+r.id+'" style="display:none" onclick="toggleOcr('+r.id+')">查看识别文本</span>'
+    +'<div class="ocr-box" id="ocrb-'+r.id+'"></div></div>';
+  grid.appendChild(d);
+}
+
+// ===== OCR =====
+function recognizeReceipt(r){
+  r.status='processing';updateCard(r);
+  Tesseract.recognize(r.url,'chi_sim+eng',{logger:function(m){if(m.status==='recognizing text'){r.progress=Math.round(m.progress*100);var pb=document.getElementById('pb-'+r.id);if(pb)pb.style.width=r.progress+'%';}}})
+  .then(function(res){
+    r.rawText=res.data.text;r.amount=extractAmount(res.data.text);
+    r.status=r.amount!==null?'done':'error';updateCard(r);updateSummary();
+    setTip(r.amount!==null?('识别完成：¥'+r.amount.toFixed(2)):'未找到合计金额，可手动输入');
+  })
+  .catch(function(){r.status='error';r.amount=null;updateCard(r);updateSummary();setTip('识别失败，可手动输入金额');});
+}
+
+function extractAmount(text){
+  if(!text)return null;
+  var kws=['合计','总计','总额','实收','应收','应付','实付','grand total'];
+  var lines=text.split('\n').map(function(l){return l.trim();}).filter(Boolean);
+  var cands=[];
+  lines.forEach(function(line){
+    var ll=line.toLowerCase();
+    var hit=kws.some(function(k){return ll.indexOf(k.toLowerCase())!==-1;});
+    if(hit)cands=cands.concat(extractNums(line));
+  });
+  if(!cands.length)return null;
+  return Math.max.apply(null,cands);
+}
+function extractNums(text){
+  var res=[];
+  var pats=[/[¥￥]\s*(\d{1,6}(?:[.,]\d{1,2})?)/g,/(\d{1,6}(?:\.\d{1,2})?)\s*元/g,/(\d{1,6}\.\d{2})/g];
+  pats.forEach(function(p){p.lastIndex=0;var m;while((m=p.exec(text))!==null){var v=parseFloat(m[1].replace(',','.'));if(!isNaN(v)&&v>0&&v<100000)res.push(v);}});
+  return res;
+}
+
+// ===== 更新卡片 =====
+function updateCard(r){
+  var amtEl=document.getElementById('amt-'+r.id);var badgeEl=document.getElementById('badge-'+r.id);
+  var pw=document.getElementById('pw-'+r.id);var iw=document.getElementById('iw-'+r.id);
+  var tog=document.getElementById('tog-'+r.id);var ocrb=document.getElementById('ocrb-'+r.id);
+  var inp=document.getElementById('inp-'+r.id);var lrow=document.getElementById('lrow-'+r.id);
+  var ltxt=document.getElementById('ltxt-'+r.id);var lhint=document.getElementById('lhint-'+r.id);
+  if(!amtEl)return;
+  if(r.status==='processing'){
+    amtEl.className='amount-display pending';amtEl.textContent='识别中...';
+    badgeEl.className='badge badge-proc';badgeEl.textContent='处理中';
+    pw.style.display='block';iw.style.display='none';tog.style.display='none';lrow.style.display='none';
+  }else if(r.status==='done'||r.status==='manual'){
+    amtEl.className='amount-display';amtEl.textContent='¥'+r.amount.toFixed(2);
+    badgeEl.className='badge '+(r.status==='manual'?'badge-manual':'badge-done');
+    badgeEl.textContent=r.status==='manual'?'手动录入':'已识别';
+    pw.style.display='none';iw.style.display='flex';inp.value=r.amount.toFixed(2);
+    tog.style.display=r.rawText?'inline-block':'none';ocrb.textContent=r.rawText;
+    var times=calcLottery(r.amount);lrow.style.display='flex';
+    if(times>0){ltxt.textContent='可抽奖 '+times+' 次';ltxt.style.color='#3a5a2e';lhint.textContent=times===3?'🎉 最高档':'';}
+    else{ltxt.textContent='不足 119 元，不可抽奖';ltxt.style.color='#a0aec0';lhint.textContent='';}
+  }else if(r.status==='error'){
+    amtEl.className='amount-display err';amtEl.textContent='未识别到金额';
+    badgeEl.className='badge badge-err';badgeEl.textContent='识别失败';
+    pw.style.display='none';iw.style.display='flex';
+    tog.style.display=r.rawText?'inline-block':'none';ocrb.textContent=r.rawText;lrow.style.display='none';
+  }
+}
+
+// ===== 汇总 =====
+function updateSummary(){
+  var total=receipts.reduce(function(s,r){return s+(r.amount||0);},0);
+  var done=receipts.filter(function(r){return r.status==='done'||r.status==='manual';}).length;
+  var times=calcLottery(total);
+  document.getElementById('totalAmt').textContent=total.toFixed(2);
+  document.getElementById('totalCount').textContent=receipts.length;
+  document.getElementById('doneCount').textContent=done;
+  document.getElementById('lotteryCount').textContent=times;
+  document.getElementById('lotteryDesc').textContent=lotteryDesc(total,times);
+}
+
+function manualUpdate(id,val){
+  var r=receipts.filter(function(x){return x.id===id;})[0];if(!r)return;
+  var v=parseFloat(val);if(!isNaN(v)&&v>=0){r.amount=v;r.status='manual';updateCard(r);updateSummary();}
+}
+function recognizeAll(){receipts.forEach(function(r){r.status='pending';r.amount=null;r.progress=0;updateCard(r);recognizeReceipt(r);});updateSummary();}
+function deleteReceipt(id){
+  var idx=receipts.findIndex(function(r){return r.id===id;});if(idx===-1)return;
+  URL.revokeObjectURL(receipts[idx].url);receipts.splice(idx,1);
+  var c=document.getElementById('card-'+id);if(c)c.remove();updateSummary();
+  if(!receipts.length){
+    document.getElementById('summaryWrap').style.display='none';
+    document.getElementById('actionsBar').style.display='none';
+    document.getElementById('hintBar').style.display='none';
+    var g=document.getElementById('receiptsGrid');var e=document.createElement('div');
+    e.className='empty-state';e.id='emptyState';
+    e.innerHTML='<div class="eicon">&#129534;</div><p>还没有识别小票，请开启摄像头拍照</p>';
+    g.appendChild(e);
+  }
+}
+function clearAll(){
+  if(!confirm('确定清空所有小票？'))return;
+  receipts.forEach(function(r){URL.revokeObjectURL(r.url);});receipts.length=0;
+  document.getElementById('receiptsGrid').innerHTML='<div class="empty-state" id="emptyState"><div class="eicon">&#129534;</div><p>还没有识别小票，请开启摄像头拍照</p></div>';
+  document.getElementById('summaryWrap').style.display='none';
+  document.getElementById('actionsBar').style.display='none';
+  document.getElementById('hintBar').style.display='none';
+}
+function copyResult(){
+  var total=document.getElementById('totalAmt').textContent;
+  var times=document.getElementById('lotteryCount').textContent;
+  var text='小票总金额：¥'+total+'\n可抽奖次数：'+times+' 次';
+  navigator.clipboard.writeText(text).then(function(){
+    var btn=event.currentTarget;var orig=btn.textContent;
+    btn.textContent='已复制';setTimeout(function(){btn.textContent=orig;},1500);
+  });
+}
+function toggleOcr(id){var b=document.getElementById('ocrb-'+id);var t=document.getElementById('tog-'+id);if(!b.style.display||b.style.display==='none'){b.style.display='block';t.textContent='收起识别文本';}else{b.style.display='none';t.textContent='查看识别文本';}}
+function openModal(url){document.getElementById('modalImg').src=url;document.getElementById('modal').classList.add('show');}
+function closeModal(){document.getElementById('modal').classList.remove('show');}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closeModal();});
+// 页面关闭时释放摄像头
+window.addEventListener('beforeunload',function(){if(stream)stream.getTracks().forEach(function(t){t.stop();});});
+</script>
+</body>
+</html>
